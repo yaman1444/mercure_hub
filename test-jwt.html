@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Mercure Local</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-left: 4px solid #4CAF50;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover { background: #45a049; }
+        #messages {
+            margin-top: 20px;
+            padding: 15px;
+            background: #e8f5e9;
+            border-radius: 5px;
+            min-height: 100px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .message {
+            padding: 8px;
+            margin: 5px 0;
+            background: white;
+            border-radius: 3px;
+            border-left: 3px solid #4CAF50;
+        }
+        .error {
+            color: red;
+            border-left-color: red;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        code {
+            background: #f4f4f4;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧪 Test Mercure Local</h1>
+        
+        <div class="section">
+            <h3>✅ Statut du serveur</h3>
+            <p>URL: <code>http://localhost:8091</code></p>
+            <button onclick="testHealth()">Tester Health Check</button>
+            <div id="health-status"></div>
+        </div>
+
+        <div class="section">
+            <h3>📡 S'abonner aux messages</h3>
+            <p>Topic: <code>test</code></p>
+            <button onclick="subscribe()">S'abonner</button>
+            <button onclick="unsubscribe()">Se désabonner</button>
+            <div id="subscription-status"></div>
+        </div>
+
+        <div class="section">
+            <h3>📤 Publier un message</h3>
+            <p>⚠️ Nécessite un JWT Publisher</p>
+            <input type="text" id="message-input" placeholder="Ton message..." style="width: 60%; padding: 8px;">
+            <button onclick="publish()">Publier</button>
+            <div id="publish-status"></div>
+        </div>
+
+        <div class="section">
+            <h3>📨 Messages reçus</h3>
+            <div id="messages"></div>
+        </div>
+
+        <div class="section">
+            <h3>🔑 Générer un JWT</h3>
+            <p>Va sur <a href="https://jwt.io" target="_blank">jwt.io</a> et utilise:</p>
+            <p><strong>Secret:</strong> <code>uq7qXJd+siv2sJkoR7QbxE9W87SnANQ/rpUA5t6K6a8=</code></p>
+            <p><strong>Payload:</strong></p>
+            <pre>{"mercure": {"publish": ["*"]}}</pre>
+            <input type="text" id="jwt-input" placeholder="Colle ton JWT ici..." style="width: 100%; padding: 8px;">
+            <button onclick="saveJWT()">Sauvegarder JWT</button>
+        </div>
+    </div>
+
+    <script>
+        const MERCURE_URL = 'http://localhost:8091/.well-known/mercure';
+        let eventSource = null;
+        let jwt = localStorage.getItem('mercure_jwt') || '';
+
+        if (jwt) {
+            document.getElementById('jwt-input').value = jwt;
+        }
+
+        function addMessage(text, isError = false) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message' + (isError ? ' error' : '');
+            messageDiv.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        async function testHealth() {
+            const statusDiv = document.getElementById('health-status');
+            try {
+                const response = await fetch('http://localhost:8091/healthz');
+                const text = await response.text();
+                statusDiv.innerHTML = `<p class="success">✅ Serveur OK: ${text}</p>`;
+            } catch (error) {
+                statusDiv.innerHTML = `<p class="error">❌ Erreur: ${error.message}</p>`;
+            }
+        }
+
+        function subscribe() {
+            if (eventSource) {
+                addMessage('Déjà abonné!', true);
+                return;
+            }
+
+            const url = new URL(MERCURE_URL);
+            url.searchParams.append('topic', 'test');
+
+            eventSource = new EventSource(url);
+
+            eventSource.onopen = () => {
+                document.getElementById('subscription-status').innerHTML = 
+                    '<p class="success">✅ Abonné au topic "test"</p>';
+                addMessage('✅ Connexion établie');
+            };
+
+            eventSource.onmessage = (event) => {
+                addMessage(`📨 Message reçu: ${event.data}`);
+            };
+
+            eventSource.onerror = (error) => {
+                addMessage('❌ Erreur de connexion', true);
+                eventSource.close();
+                eventSource = null;
+                document.getElementById('subscription-status').innerHTML = 
+                    '<p class="error">❌ Déconnecté</p>';
+            };
+        }
+
+        function unsubscribe() {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+                document.getElementById('subscription-status').innerHTML = 
+                    '<p>⏸️ Désabonné</p>';
+                addMessage('⏸️ Déconnexion');
+            }
+        }
+
+        async function publish() {
+            const message = document.getElementById('message-input').value;
+            const statusDiv = document.getElementById('publish-status');
+
+            if (!jwt) {
+                statusDiv.innerHTML = '<p class="error">❌ JWT manquant! Génère-le d\'abord.</p>';
+                return;
+            }
+
+            if (!message) {
+                statusDiv.innerHTML = '<p class="error">❌ Message vide!</p>';
+                return;
+            }
+
+            try {
+                const formData = new URLSearchParams();
+                formData.append('topic', 'test');
+                formData.append('data', message);
+
+                const response = await fetch(MERCURE_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${jwt}`,
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                    },
+                    body: formData
+                });
+
+                if (response.ok) {
+                    statusDiv.innerHTML = '<p class="success">✅ Message publié!</p>';
+                    document.getElementById('message-input').value = '';
+                    addMessage(`📤 Publié: ${message}`);
+                } else {
+                    const error = await response.text();
+                    statusDiv.innerHTML = `<p class="error">❌ Erreur: ${error}</p>`;
+                }
+            } catch (error) {
+                statusDiv.innerHTML = `<p class="error">❌ Erreur: ${error.message}</p>`;
+            }
+        }
+
+        function saveJWT() {
+            jwt = document.getElementById('jwt-input').value.trim();
+            if (jwt) {
+                localStorage.setItem('mercure_jwt', jwt);
+                alert('✅ JWT sauvegardé!');
+            }
+        }
+        testHealth();
+    </script>
+</body>
+</html>

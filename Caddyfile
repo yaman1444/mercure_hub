@@ -1,0 +1,37 @@
+{
+    admin off
+    persist_config off
+}
+
+{$SERVER_NAME:localhost} {
+    # Headers de sécurité
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        X-XSS-Protection "1; mode=block"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Access-Control-Allow-Credentials "true"
+        -Server
+        -X-Powered-By
+    }
+
+    # Health check
+    handle /healthz {
+        respond "OK" 200
+    }
+
+    # Mercure hub
+    mercure {
+        transport_url {$MERCURE_TRANSPORT_URL:bolt://mercure.db}
+        publisher_jwt {env.MERCURE_PUBLISHER_JWT_KEY}
+        subscriber_jwt {env.MERCURE_SUBSCRIBER_JWT_KEY}
+        {$MERCURE_EXTRA_DIRECTIVES}
+    }
+
+    log {
+        output stdout
+        format json
+        level {$LOG_LEVEL:INFO}
+    }
+}
